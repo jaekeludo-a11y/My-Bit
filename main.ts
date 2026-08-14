@@ -58,6 +58,12 @@ export default class VaultConnectionPlugin extends Plugin {
       callback: () => this.showStatus(),
     });
 
+    this.addCommand({
+      id: 'vault-debug',
+      name: 'Debug: Show Environment Info',
+      callback: () => this.debugEnvironment(),
+    });
+
     this.addSettingTab(new VaultConnectionSettingTab(this.app, this));
 
     // Check for existing session
@@ -104,6 +110,26 @@ export default class VaultConnectionPlugin extends Plugin {
     } else {
       new Notification('✗ Not logged in');
     }
+  }
+
+  private debugEnvironment() {
+    const debugInfo = {
+      platform: typeof process !== 'undefined' ? process.platform : 'unknown',
+      localStorage: typeof localStorage !== 'undefined' ? 'available' : 'NOT available',
+      obsidianVersion: this.app.vault.adapter.name,
+      pluginVersion: this.manifest.version,
+      timestamp: new Date().toISOString(),
+    };
+
+    console.log('🐛 Environment Debug Info:');
+    console.table(debugInfo);
+    console.log(JSON.stringify(debugInfo, null, 2));
+
+    new Notification(
+      `✓ Debug info logged to console (F12)\n\n${Object.entries(debugInfo)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join('\n')}`
+    );
   }
 
   async connectVault() {
@@ -249,17 +275,25 @@ class LoginModal extends Modal {
     const cancelBtn = buttonGroup.createEl('button', { text: 'Cancel', cls: 'cancel-btn' });
 
     loginBtn.onclick = async () => {
-      this.email = emailInput.value;
+      this.email = emailInput.value.trim();
       this.password = passwordInput.value;
 
+      console.log('🔐 Login attempt started');
+      console.log(`Email input: "${this.email}"`);
+      console.log(`Password length: ${this.password.length}`);
+
       if (!this.email || !this.password) {
-        new Notification('❌ Please enter email and password');
+        const msg = '❌ Please enter email and password';
+        console.warn(msg);
+        new Notification(msg);
         return;
       }
 
       try {
         loginBtn.disabled = true;
         loginBtn.textContent = 'Logging in...';
+
+        console.log('📝 Calling authManager.login()');
 
         const session = await this.authManager.login({
           email: this.email,
@@ -269,15 +303,17 @@ class LoginModal extends Modal {
 
         if (session) {
           console.log('✓ Login successful');
+          console.log(`✓ Session created: ${session.id}`);
           new Notification(`✓ Login successful!\nLogged in as: ${session.email}`);
           this.onSubmit(true);
           this.close();
         } else {
-          throw new Error('No session returned');
+          throw new Error('No session returned from authManager');
         }
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : String(error);
         console.error('❌ Login error:', errorMsg);
+        console.error('Full error object:', error);
         new Notification(`❌ Login failed: ${errorMsg}`);
         this.onSubmit(false);
         loginBtn.disabled = false;

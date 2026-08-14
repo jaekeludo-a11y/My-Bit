@@ -21,9 +21,24 @@ export class VaultAuthManager {
   private SESSION_STORAGE_KEY = 'vault-auth-sessions';
   private CURRENT_SESSION_KEY = 'vault-current-session';
   private SESSION_DURATION = 24 * 60 * 60 * 1000; // 24 hours
+  private storageAvailable = false;
 
   constructor() {
+    this.checkStorageAvailability();
     this.loadSessions();
+  }
+
+  private checkStorageAvailability(): void {
+    try {
+      const test = '__storage_test__';
+      localStorage.setItem(test, test);
+      localStorage.removeItem(test);
+      this.storageAvailable = true;
+      console.log('✓ localStorage available');
+    } catch (error) {
+      this.storageAvailable = false;
+      console.warn('⚠️ localStorage not available - sessions will not persist');
+    }
   }
 
   /**
@@ -224,35 +239,40 @@ export class VaultAuthManager {
   }
 
   private saveSessions(): void {
+    if (!this.storageAvailable) {
+      console.warn('⚠️ Skipping save - localStorage not available');
+      return;
+    }
+
     try {
       const sessionsData = Array.from(this.sessions.entries()).map(([id, session]) => ({
         id,
         ...session,
       }));
 
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessionsData));
+      localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessionsData));
 
-        if (this.currentSession) {
-          localStorage.setItem(this.CURRENT_SESSION_KEY, JSON.stringify(this.currentSession));
-        }
-        console.log(`✓ Sessions saved (${sessionsData.length} session(s))`);
-      } else {
-        console.warn('⚠️ localStorage not available, sessions won\'t persist');
+      if (this.currentSession) {
+        localStorage.setItem(this.CURRENT_SESSION_KEY, JSON.stringify(this.currentSession));
       }
+      console.log(`✓ Sessions saved (${sessionsData.length} session(s))`);
     } catch (error) {
       console.error('❌ Failed to save sessions:', error);
-      throw new Error(`Failed to persist session: ${error instanceof Error ? error.message : String(error)}`);
+      console.error('Error details:', {
+        storageType: typeof localStorage,
+        storageAvailable: this.storageAvailable,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
   private loadSessions(): void {
-    try {
-      if (typeof localStorage === 'undefined') {
-        console.warn('⚠️ localStorage not available, no sessions loaded');
-        return;
-      }
+    if (!this.storageAvailable) {
+      console.warn('⚠️ Skipping load - localStorage not available');
+      return;
+    }
 
+    try {
       const sessionsData = localStorage.getItem(this.SESSION_STORAGE_KEY);
       if (sessionsData) {
         const sessions = JSON.parse(sessionsData);
@@ -269,6 +289,9 @@ export class VaultAuthManager {
       }
     } catch (error) {
       console.error('❌ Failed to load sessions:', error);
+      console.error('Error details:', {
+        error: error instanceof Error ? error.message : String(error),
+      });
       // Don't throw - gracefully continue without loading sessions
     }
   }
