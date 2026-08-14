@@ -248,27 +248,40 @@ class LoginModal extends Modal {
     const loginBtn = buttonGroup.createEl('button', { text: 'Login', cls: 'login-btn' });
     const cancelBtn = buttonGroup.createEl('button', { text: 'Cancel', cls: 'cancel-btn' });
 
-    loginBtn.onclick = () => {
+    loginBtn.onclick = async () => {
       this.email = emailInput.value;
       this.password = passwordInput.value;
 
       if (!this.email || !this.password) {
-        new Notification('Please enter email and password');
+        new Notification('❌ Please enter email and password');
         return;
       }
 
-      const session = this.authManager.login({
-        email: this.email,
-        password: this.password,
-        rememberMe: rememberCheckbox.checked,
-      });
+      try {
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Logging in...';
 
-      if (session) {
-        this.onSubmit(true);
-        this.close();
-      } else {
+        const session = await this.authManager.login({
+          email: this.email,
+          password: this.password,
+          rememberMe: rememberCheckbox.checked,
+        });
+
+        if (session) {
+          console.log('✓ Login successful');
+          new Notification(`✓ Login successful!\nLogged in as: ${session.email}`);
+          this.onSubmit(true);
+          this.close();
+        } else {
+          throw new Error('No session returned');
+        }
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        console.error('❌ Login error:', errorMsg);
+        new Notification(`❌ Login failed: ${errorMsg}`);
         this.onSubmit(false);
-        new Notification('Login failed');
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Login';
       }
     };
 

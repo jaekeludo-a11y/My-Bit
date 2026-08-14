@@ -31,9 +31,19 @@ export class VaultAuthManager {
    */
   async login(credentials: AuthCredentials): Promise<AuthSession | null> {
     try {
+      // Validate input
+      if (!credentials || !credentials.email || !credentials.password) {
+        throw new Error('Email and password are required');
+      }
+
       // Validate email format
       if (!this.isValidEmail(credentials.email)) {
-        throw new Error('Invalid email format');
+        throw new Error('Invalid email format. Please use a valid iCloud email.');
+      }
+
+      // Validate password length
+      if (credentials.password.length < 6) {
+        throw new Error('Password must be at least 6 characters');
       }
 
       // Create session
@@ -47,10 +57,14 @@ export class VaultAuthManager {
       this.saveSessions();
 
       console.log(`✓ Logged in as ${credentials.email}`);
+      console.log(`✓ Session ID: ${session.id}`);
+      console.log(`✓ Session expires at: ${new Date(session.expiresAt).toLocaleString()}`);
+
       return session;
     } catch (error) {
-      console.error('Login failed:', error);
-      return null;
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      console.error('❌ Login failed:', errorMessage);
+      throw new Error(`Authentication failed: ${errorMessage}`);
     }
   }
 
@@ -210,34 +224,52 @@ export class VaultAuthManager {
   }
 
   private saveSessions(): void {
-    const sessionsData = Array.from(this.sessions.entries()).map(([id, session]) => ({
-      id,
-      ...session,
-    }));
+    try {
+      const sessionsData = Array.from(this.sessions.entries()).map(([id, session]) => ({
+        id,
+        ...session,
+      }));
 
-    localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessionsData));
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this.SESSION_STORAGE_KEY, JSON.stringify(sessionsData));
 
-    if (this.currentSession) {
-      localStorage.setItem(this.CURRENT_SESSION_KEY, JSON.stringify(this.currentSession));
+        if (this.currentSession) {
+          localStorage.setItem(this.CURRENT_SESSION_KEY, JSON.stringify(this.currentSession));
+        }
+        console.log(`✓ Sessions saved (${sessionsData.length} session(s))`);
+      } else {
+        console.warn('⚠️ localStorage not available, sessions won\'t persist');
+      }
+    } catch (error) {
+      console.error('❌ Failed to save sessions:', error);
+      throw new Error(`Failed to persist session: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   private loadSessions(): void {
     try {
+      if (typeof localStorage === 'undefined') {
+        console.warn('⚠️ localStorage not available, no sessions loaded');
+        return;
+      }
+
       const sessionsData = localStorage.getItem(this.SESSION_STORAGE_KEY);
       if (sessionsData) {
         const sessions = JSON.parse(sessionsData);
         sessions.forEach((session: AuthSession) => {
           this.sessions.set(session.id, session);
         });
+        console.log(`✓ Loaded ${sessions.length} session(s)`);
       }
 
       const currentSessionData = localStorage.getItem(this.CURRENT_SESSION_KEY);
       if (currentSessionData) {
         this.currentSession = JSON.parse(currentSessionData);
+        console.log(`✓ Restored current session for ${this.currentSession.email}`);
       }
     } catch (error) {
-      console.error('Failed to load sessions:', error);
+      console.error('❌ Failed to load sessions:', error);
+      // Don't throw - gracefully continue without loading sessions
     }
   }
 }
