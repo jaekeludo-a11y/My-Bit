@@ -1,4 +1,5 @@
-import { App, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { App, Modal, Plugin, PluginSettingTab, Setting } from 'obsidian';
+import { VaultAuthManager, AuthSession } from './auth';
 
 interface VaultConnectionSettings {
   vaultPath: string;
@@ -21,9 +22,23 @@ const DEFAULT_SETTINGS: VaultConnectionSettings = {
 export default class VaultConnectionPlugin extends Plugin {
   settings: VaultConnectionSettings;
   syncInterval: NodeJS.Timer;
+  authManager: VaultAuthManager;
 
   async onload() {
     await this.loadSettings();
+    this.authManager = new VaultAuthManager();
+
+    this.addCommand({
+      id: 'vault-login',
+      name: 'Login to Vault',
+      callback: () => this.openLoginModal(),
+    });
+
+    this.addCommand({
+      id: 'vault-logout',
+      name: 'Logout from Vault',
+      callback: () => this.logout(),
+    });
 
     this.addCommand({
       id: 'vault-connect',
@@ -37,7 +52,19 @@ export default class VaultConnectionPlugin extends Plugin {
       callback: () => this.syncWithVault(),
     });
 
+    this.addCommand({
+      id: 'vault-status',
+      name: 'Show Vault Status',
+      callback: () => this.showStatus(),
+    });
+
     this.addSettingTab(new VaultConnectionSettingTab(this.app, this));
+
+    // Check for existing session
+    const sessions = this.authManager.listSessions();
+    if (sessions.length > 0) {
+      console.log(`Found ${sessions.length} session(s)`);
+    }
 
     if (this.settings.autoSync) {
       this.startAutoSync();
@@ -50,13 +77,51 @@ export default class VaultConnectionPlugin extends Plugin {
     }
   }
 
+  private openLoginModal() {
+    new LoginModal(this.app, this.authManager, (success) => {
+      if (success) {
+        new Notification('✓ Login successful!');
+      } else {
+        new Notification('✗ Login failed');
+      }
+    }).open();
+  }
+
+  private logout() {
+    if (this.authManager.logout()) {
+      new Notification('✓ Logged out successfully');
+    } else {
+      new Notification('✗ No active session');
+    }
+  }
+
+  private showStatus() {
+    const session = this.authManager.getCurrentSession();
+    if (session) {
+      new Notification(
+        `✓ Logged in as: ${session.email}\nExpires in: ${new Date(session.expiresAt).toLocaleTimeString()}`
+      );
+    } else {
+      new Notification('✗ Not logged in');
+    }
+  }
+
   async connectVault() {
     try {
+      // Check if user is logged in
+      const session = this.authManager.getCurrentSession();
+      if (!session) {
+        new Notification('✗ Please login first');
+        this.openLoginModal();
+        return false;
+      }
+
       const vaultPath = this.settings.iCloudEnabled
         ? this.settings.iCloudPath
         : this.settings.vaultPath;
 
       console.log(`Connecting to vault at: ${vaultPath}`);
+      console.log(`User: ${session.email}`);
 
       // Test connection
       await this.testVaultConnection(vaultPath);
@@ -73,8 +138,15 @@ export default class VaultConnectionPlugin extends Plugin {
 
   async syncWithVault() {
     try {
+      // Check if user is logged in
+      const session = this.authManager.getCurrentSession();
+      if (!session) {
+        new Notification('✗ Please login first');
+        return;
+      }
+
       const source = this.settings.iCloudEnabled ? 'iCloud Drive' : 'vault';
-      console.log(`Starting sync with ${source}...`);
+      console.log(`Starting sync with ${source} (User: ${session.email})...`);
 
       const files = this.app.vault.getFiles();
       let syncCount = 0;
@@ -131,6 +203,141 @@ export default class VaultConnectionPlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData(this.settings);
+  }
+}
+
+class LoginModal extends Modal {
+  authManager: VaultAuthManager;
+  onSubmit: (success: boolean) => void;
+  email: string = '';
+  password: string = '';
+
+  constructor(
+    app: App,
+    authManager: VaultAuthManager,
+    onSubmit: (success: boolean) => void
+  ) {
+    super(app);
+    this.authManager = authManager;
+    this.onSubmit = onSubmit;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+
+    contentEl.createEl('h2', { text: 'iCloud Vault Login' });
+
+    const form = contentEl.createDiv('login-form');
+
+    form.createEl('label', { text: 'Email:' });
+    const emailInput = form.createEl('input', { type: 'email', cls: 'login-input' });
+    emailInput.placeholder = 'your@icloud.com';
+
+    form.createEl('label', { text: 'Password:' });
+    const passwordInput = form.createEl('input', { type: 'password', cls: 'login-input' });
+    passwordInput.placeholder = 'Enter password';
+
+    const rememberDiv = form.createDiv('checkbox-group');
+    const rememberCheckbox = rememberDiv.createEl('input', { type: 'checkbox' });
+    rememberCheckbox.id = 'remember-me';
+    rememberDiv.createEl('label', { text: 'Remember me', attr: { for: 'remember-me' } });
+
+    const buttonGroup = form.createDiv('button-group');
+
+    const loginBtn = buttonGroup.createEl('button', { text: 'Login', cls: 'login-btn' });
+    const cancelBtn = buttonGroup.createEl('button', { text: 'Cancel', cls: 'cancel-btn' });
+
+    loginBtn.onclick = () => {
+      this.email = emailInput.value;
+      this.password = passwordInput.value;
+
+      if (!this.email || !this.password) {
+        new Notification('Please enter email and password');
+        return;
+      }
+
+      const session = this.authManager.login({
+        email: this.email,
+        password: this.password,
+        rememberMe: rememberCheckbox.checked,
+      });
+
+      if (session) {
+        this.onSubmit(true);
+        this.close();
+      } else {
+        this.onSubmit(false);
+        new Notification('Login failed');
+      }
+    };
+
+    cancelBtn.onclick = () => {
+      this.onSubmit(false);
+      this.close();
+    };
+
+    // Add CSS styles
+    contentEl.createEl('style', {
+      text: `
+        .login-form {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          margin-top: 16px;
+        }
+        .login-form label {
+          font-weight: 500;
+          margin-top: 8px;
+        }
+        .login-input {
+          padding: 8px;
+          border: 1px solid var(--background-modifier-border);
+          border-radius: 4px;
+          font-size: 14px;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .checkbox-group {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 8px;
+        }
+        .button-group {
+          display: flex;
+          gap: 8px;
+          margin-top: 16px;
+          justify-content: flex-end;
+        }
+        .login-btn,
+        .cancel-btn {
+          padding: 8px 16px;
+          border-radius: 4px;
+          border: 1px solid var(--background-modifier-border);
+          cursor: pointer;
+          font-size: 14px;
+        }
+        .login-btn {
+          background-color: var(--text-accent);
+          color: var(--text-on-accent);
+          border-color: var(--text-accent);
+        }
+        .login-btn:hover {
+          background-color: var(--text-accent-hover);
+        }
+        .cancel-btn:hover {
+          background-color: var(--background-modifier-hover);
+        }
+      `,
+    });
+
+    emailInput.focus();
+  }
+
+  onClose() {
+    const { contentEl } = this;
+    contentEl.empty();
   }
 }
 

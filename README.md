@@ -1,14 +1,17 @@
 # Obsidian Vault Connection
 
-Ein Obsidian-Plugin zur Verbindung und Synchronisation mit einem Vault in iCloud Drive oder lokal.
+Ein Obsidian-Plugin zur sicheren Verbindung und Synchronisation mit einem Vault in iCloud Drive oder lokal.
 
 ## Features
 
-- ✅ iCloud Drive Integration (macOS)
-- ✅ Lokale Vault-Verbindung
-- ✅ Dateien mit Vault synchronisieren
-- ✅ Automatische Synchronisation (konfigurierbar)
-- ✅ Einstellungen-UI
+- ✅ **iCloud Authentication** - Sichere Anmeldung mit iCloud-Credentials
+- ✅ **Session Management** - 24h gültige Sessions mit Token-Authentifizierung
+- ✅ **iCloud Drive Integration** (macOS)
+- ✅ **Lokale Vault-Verbindung**
+- ✅ **Dateien mit Vault synchronisieren**
+- ✅ **Automatische Synchronisation** (konfigurierbar)
+- ✅ **Multi-Session Support**
+- ✅ **Benutzer-freundliche Einstellungen-UI**
 
 ## Installation
 
@@ -21,8 +24,14 @@ npm run build
 
 ### Befehle
 
-- **Connect to Vault**: Verbindet mit dem konfigurierten Vault
-- **Sync with Vault**: Synchronisiert alle Dateien mit dem Vault
+**Authentifizierung**
+- **Login to Vault**: Öffnet das Login-Modal
+- **Logout from Vault**: Beendet die aktuelle Sitzung
+- **Show Vault Status**: Zeigt Benutzerstatus und Ablaufzeit
+
+**Vault-Operationen**
+- **Connect to Vault**: Verbindet mit dem konfigurierten Vault (erfordert Login)
+- **Sync with Vault**: Synchronisiert alle Dateien mit dem Vault (erfordert Login)
 
 ### Einstellungen
 
@@ -50,10 +59,17 @@ Dies startet den Watch-Modus für kontinuierliche Entwicklung.
 
 ## Struktur
 
-- `main.ts`: Plugin-Logik mit iCloud-Integration
+- `main.ts`: Plugin-Logik mit Login & iCloud-Integration
+- `auth.ts`: Authentifizierung & Session Management
 - `manifest.json`: Plugin-Metadaten
 - `package.json`: Build-Konfiguration
 - `tsconfig.json`: TypeScript-Konfiguration
+
+## Dokumentation
+
+- **README.md** - Dieses Übersichtsdokument
+- **AUTH_SETUP.md** - Anleitung zur Authentifizierung
+- **ICLOUD_SETUP.md** - iCloud Drive Setup-Anleitung
 
 ## iCloud Drive Integration
 
