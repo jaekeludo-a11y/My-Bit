@@ -1,0 +1,11 @@
+{
+  "id": "obsidian-vault-connection",
+  "name": "Vault Connection",
+  "version": "1.0.0",
+  "minObsidianVersion": "0.15.0",
+  "description": "Connect Obsidian with external Vault",
+  "author": "Your Name",
+  "authorUrl": "https://example.com",
+  "fundingUrl": "https://example.com",
+  "isDesktopOnly": false
+}
