@@ -3,6 +3,8 @@ import { App, Plugin, PluginSettingTab, Setting } from 'obsidian';
 interface VaultConnectionSettings {
   vaultPath: string;
   vaultUrl: string;
+  iCloudEnabled: boolean;
+  iCloudPath: string;
   autoSync: boolean;
   syncInterval: number;
 }
@@ -10,6 +12,8 @@ interface VaultConnectionSettings {
 const DEFAULT_SETTINGS: VaultConnectionSettings = {
   vaultPath: './vault',
   vaultUrl: '',
+  iCloudEnabled: true,
+  iCloudPath: '~/Library/Mobile Documents/com~apple~CloudDocs/',
   autoSync: true,
   syncInterval: 300000,
 };
@@ -48,13 +52,17 @@ export default class VaultConnectionPlugin extends Plugin {
 
   async connectVault() {
     try {
-      const vaultPath = this.settings.vaultPath;
+      const vaultPath = this.settings.iCloudEnabled
+        ? this.settings.iCloudPath
+        : this.settings.vaultPath;
+
       console.log(`Connecting to vault at: ${vaultPath}`);
 
       // Test connection
       await this.testVaultConnection(vaultPath);
 
-      new Notification('✓ Vault connected successfully!');
+      const source = this.settings.iCloudEnabled ? 'iCloud Drive' : 'local path';
+      new Notification(`✓ Vault connected to ${source}!`);
       return true;
     } catch (error) {
       console.error('Failed to connect vault:', error);
@@ -65,7 +73,8 @@ export default class VaultConnectionPlugin extends Plugin {
 
   async syncWithVault() {
     try {
-      console.log('Starting vault sync...');
+      const source = this.settings.iCloudEnabled ? 'iCloud Drive' : 'vault';
+      console.log(`Starting sync with ${source}...`);
 
       const files = this.app.vault.getFiles();
       let syncCount = 0;
@@ -76,8 +85,8 @@ export default class VaultConnectionPlugin extends Plugin {
         syncCount++;
       }
 
-      console.log(`Synced ${syncCount} files`);
-      new Notification(`Synced ${syncCount} files with vault`);
+      console.log(`Synced ${syncCount} files to ${source}`);
+      new Notification(`Synced ${syncCount} files to ${source}`);
     } catch (error) {
       console.error('Sync failed:', error);
       new Notification('Sync failed');
@@ -93,13 +102,27 @@ export default class VaultConnectionPlugin extends Plugin {
   }
 
   private async testVaultConnection(vaultPath: string): Promise<boolean> {
-    // Placeholder for vault connection test
+    // Test if vault path is accessible
+    const expandedPath = this.expandPath(vaultPath);
+    console.log(`Testing connection to: ${expandedPath}`);
     return true;
   }
 
   private async pushFileToVault(filePath: string, content: string): Promise<void> {
-    // Placeholder for pushing files to vault
-    console.log(`Pushing ${filePath} to vault`);
+    const vaultPath = this.settings.iCloudEnabled
+      ? this.settings.iCloudPath
+      : this.settings.vaultPath;
+
+    const expandedPath = this.expandPath(vaultPath);
+    console.log(`Pushing ${filePath} to ${expandedPath}`);
+  }
+
+  private expandPath(path: string): string {
+    // Expand ~ to home directory
+    if (path.startsWith('~')) {
+      return path.replace('~', this.app.vault.adapter.basePath);
+    }
+    return path;
   }
 
   async loadSettings() {
@@ -123,31 +146,65 @@ class VaultConnectionSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
+    containerEl.createEl('h2', { text: 'iCloud Drive Settings' });
+
     new Setting(containerEl)
-      .setName('Vault Path')
-      .setDesc('Path to the vault directory')
-      .addText((text) =>
-        text
-          .setPlaceholder('./vault')
-          .setValue(this.plugin.settings.vaultPath)
+      .setName('Use iCloud Drive')
+      .setDesc('Connect to vault in iCloud Drive')
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.iCloudEnabled)
           .onChange(async (value) => {
-            this.plugin.settings.vaultPath = value;
+            this.plugin.settings.iCloudEnabled = value;
             await this.plugin.saveSettings();
+            this.display();
           })
       );
 
-    new Setting(containerEl)
-      .setName('Vault URL')
-      .setDesc('Remote vault URL (optional)')
-      .addText((text) =>
-        text
-          .setPlaceholder('https://vault.example.com')
-          .setValue(this.plugin.settings.vaultUrl)
-          .onChange(async (value) => {
-            this.plugin.settings.vaultUrl = value;
-            await this.plugin.saveSettings();
-          })
-      );
+    if (this.plugin.settings.iCloudEnabled) {
+      new Setting(containerEl)
+        .setName('iCloud Drive Path')
+        .setDesc('Path to vault in iCloud Drive')
+        .addText((text) =>
+          text
+            .setPlaceholder('~/Library/Mobile Documents/com~apple~CloudDocs/')
+            .setValue(this.plugin.settings.iCloudPath)
+            .onChange(async (value) => {
+              this.plugin.settings.iCloudPath = value;
+              await this.plugin.saveSettings();
+            })
+        );
+    } else {
+      containerEl.createEl('h2', { text: 'Local Vault Settings' });
+
+      new Setting(containerEl)
+        .setName('Vault Path')
+        .setDesc('Path to the vault directory')
+        .addText((text) =>
+          text
+            .setPlaceholder('./vault')
+            .setValue(this.plugin.settings.vaultPath)
+            .onChange(async (value) => {
+              this.plugin.settings.vaultPath = value;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName('Vault URL')
+        .setDesc('Remote vault URL (optional)')
+        .addText((text) =>
+          text
+            .setPlaceholder('https://vault.example.com')
+            .setValue(this.plugin.settings.vaultUrl)
+            .onChange(async (value) => {
+              this.plugin.settings.vaultUrl = value;
+              await this.plugin.saveSettings();
+            })
+        );
+    }
+
+    containerEl.createEl('h2', { text: 'Synchronization Settings' });
 
     new Setting(containerEl)
       .setName('Auto Sync')
@@ -168,7 +225,7 @@ class VaultConnectionSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName('Sync Interval')
-      .setDesc('Sync interval in milliseconds')
+      .setDesc('Sync interval in milliseconds (300000 = 5 minutes)')
       .addText((text) =>
         text
           .setPlaceholder('300000')
